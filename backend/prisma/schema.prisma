@@ -1,0 +1,560 @@
+// Schema Prisma para Fitness Coaching App
+// Inspirado na UpCoach (upcoach.pt)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// ENUMS
+// ============================================
+
+enum UserRole {
+  ADMIN
+  COACH
+  CLIENT
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum ExerciseCategory {
+  CHEST
+  BACK
+  LEGS
+  SHOULDERS
+  ARMS
+  CORE
+  CARDIO
+  FULL_BODY
+}
+
+enum EquipmentType {
+  BODYWEIGHT
+  DUMBBELL
+  BARBELL
+  KETTLEBELL
+  MACHINE
+  CABLE
+  RESISTANCE_BAND
+  NONE
+}
+
+enum MealType {
+  BREAKFAST
+  LUNCH
+  DINNER
+  SNACK
+  PRE_WORKOUT
+  POST_WORKOUT
+}
+
+enum MessageStatus {
+  SENT
+  DELIVERED
+  READ
+}
+
+// ============================================
+// MODELOS PRINCIPAIS
+// ============================================
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  name      String
+  photoUrl  String?
+  role      UserRole @default(CLIENT)
+  
+  // Dados de perfil
+  age       Int?
+  gender    Gender?
+  height    Float?   // em cm
+  weight    Float?   // em kg
+  objective String?  // ex: "Perder peso", "Ganhar massa muscular"
+  
+  // Tokens e segurança
+  refreshToken String?
+  inviteCode   String? @unique // Código de convite do coach
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relacionamentos
+  coachProfile        Coach?
+  clientProfile       Client?
+  sentMessages        Message[]        @relation("SentMessages")
+  receivedMessages    Message[]        @relation("ReceivedMessages")
+  conversations       Conversation[]
+  
+  @@index([email])
+  @@index([role])
+}
+
+model Coach {
+  id          String   @id @default(uuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  bio         String?
+  specialties String[] // Especialidades
+  isVerified  Boolean  @default(false)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relacionamentos
+  clients           Client[]
+  trainingPrograms  TrainingProgram[]
+  nutritionPlans    NutritionPlan[]
+  supplementPlans   SupplementPlan[]
+  
+  @@index([userId])
+}
+
+model Client {
+  id          String   @id @default(uuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  coachId     String?
+  coach       Coach?   @relation(fields: [coachId], references: [id])
+  
+  isActive    Boolean  @default(true)
+  joinedAt    DateTime @default(now())
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relacionamentos
+  trainingPrograms   TrainingProgram[]
+  assignedNutrition  NutritionPlan[]
+  assignedSupplements SupplementPlan[]
+  dailyCheckins      DailyCheckin[]
+  bodyMeasurements   BodyMeasurement[]
+  progressPhotos     ProgressPhoto[]
+  exerciseLogs       ExerciseLog[]
+  mealLogs           MealLog[]
+  supplementLogs     SupplementLog[]
+  
+  @@index([userId])
+  @@index([coachId])
+}
+
+// ============================================
+// TREINOS
+// ============================================
+
+model TrainingProgram {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  coachId     String
+  coach       Coach    @relation(fields: [coachId], references: [id])
+  
+  clientId    String?
+  client      Client?  @relation(fields: [clientId], references: [id])
+  
+  durationWeeks Int    @default(4)
+  difficultyLevel String @default("INTERMEDIATE") // BEGINNER, INTERMEDIATE, ADVANCED
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relacionamentos
+  trainingDays TrainingDay[]
+  
+  @@index([coachId])
+  @@index([clientId])
+}
+
+model TrainingDay {
+  id            String   @id @default(uuid())
+  programId     String
+  program       TrainingProgram @relation(fields: [programId], references: [id], onDelete: Cascade)
+  
+  dayNumber     Int      // Dia 1, 2, 3...
+  name          String   // ex: "Dia de Peito e Tríceps"
+  description   String?
+  restDay       Boolean  @default(false)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relacionamentos
+  exercises DayExercise[]
+  
+  @@index([programId])
+  @@index([dayNumber])
+}
+
+model Exercise {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  category    ExerciseCategory
+  equipment   EquipmentType
+  videoUrl    String?  // YouTube embed ou URL do vídeo
+  imageUrl    String?
+  
+  // Metadados
+  muscleGroups String[] // Músculos trabalhados
+  difficulty   String   @default("INTERMEDIATE")
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relacionamentos
+  dayExercises DayExercise[]
+  
+  @@index([category])
+  @@index([name])
+}
+
+model DayExercise {
+  id          String   @id @default(uuid())
+  dayId       String
+  day         TrainingDay @relation(fields: [dayId], references: [id], onDelete: Cascade)
+  
+  exerciseId  String
+  exercise    Exercise @relation(fields: [exerciseId], references: [id])
+  
+  order       Int      // Ordem do exercício no dia
+  sets        Int      // Número de séries
+  reps        Int?     // Repetições (pode ser null se for tempo)
+  timeSeconds Int?     // Tempo em segundos (para exercícios de tempo)
+  restSeconds Int      // Descanso entre séries em segundos
+  rpe         Int?     // Rate of Perceived Exertion (1-10)
+  notes       String?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relacionamentos
+  logs ExerciseLog[]
+  
+  @@index([dayId])
+  @@index([exerciseId])
+}
+
+model ExerciseLog {
+  id              String   @id @default(uuid())
+  clientId        String
+  client          Client   @relation(fields: [clientId], references: [id])
+  
+  dayExerciseId   String
+  dayExercise     DayExercise @relation(fields: [dayExerciseId], references: [id])
+  
+  completedSets   Int      // Séries completadas
+  completedReps   Int?     // Repetições completadas
+  weightUsed      Float?   // Peso usado em kg
+  rpe             Int?     // RPE sentido
+  notes           String?
+  
+  workoutDate     DateTime @default(now())
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@index([clientId])
+  @@index([workoutDate])
+}
+
+// ============================================
+// NUTRIÇÃO
+// ============================================
+
+model NutritionPlan {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  
+  coachId     String
+  coach       Coach    @relation(fields: [coachId], references: [id])
+  
+  clientId    String?
+  client      Client?  @relation(fields: [clientId], references: [id])
+  
+  // Macros diários alvo
+  targetCalories  Float
+  targetProtein   Float // em gramas
+  targetCarbs     Float // em gramas
+  targetFats      Float // em gramas
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relacionamentos
+  meals Meal[]
+  
+  @@index([coachId])
+  @@index([clientId])
+}
+
+model Meal {
+  id          String   @id @default(uuid())
+  planId      String
+  plan        NutritionPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  
+  name        String   // ex: "Pequeno-almoço"
+  mealType    MealType
+  description String?
+  order       Int
+  
+  // Informações nutricionais
+  calories    Float
+  protein     Float
+  carbs       Float
+  fats        Float
+  
+  ingredients String? // Lista de ingredientes
+  instructions String? // Instruções de preparação
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relacionamentos
+  logs MealLog[]
+  
+  @@index([planId])
+  @@index([mealType])
+}
+
+model MealLog {
+  id          String   @id @default(uuid())
+  clientId    String
+  client      Client   @relation(fields: [clientId], references: [id])
+  
+  mealId      String?
+  meal        Meal?    @relation(fields: [mealId], references: [id])
+  
+  // Se não for do plano, pode registar refeição livre
+  customName  String?
+  
+  date        DateTime @default(now())
+  
+  // Valores reais consumidos
+  calories    Float?
+  protein     Float?
+  carbs       Float?
+  fats        Float?
+  
+  notes       String?
+  photoUrl    String?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@index([clientId])
+  @@index([date])
+}
+
+// ============================================
+// CHECK-IN DIÁRIO
+// ============================================
+
+model DailyCheckin {
+  id          String   @id @default(uuid())
+  clientId    String
+  client      Client   @relation(fields: [clientId], references: [id])
+  
+  date        DateTime @default(now())
+  
+  // Métricas
+  energyLevel Int?     // 1-10
+  sleepQuality Int?    // 1-10
+  weight      Float?   // Peso corporal do dia
+  
+  // Campos livres
+  mood        String?  // Como me sinto hoje
+  notes       String?
+  
+  // Fotos opcionais
+  photoUrls   String[]
+  
+  // Status de visualização pelo coach
+  viewedByCoach Boolean @default(false)
+  viewedAt    DateTime?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@index([clientId])
+  @@index([date])
+  @@unique([clientId, date]) // Um check-in por dia
+}
+
+// ============================================
+// AVALIAÇÕES E PROGRESSO
+// ============================================
+
+model BodyMeasurement {
+  id          String   @id @default(uuid())
+  clientId    String
+  client      Client   @relation(fields: [clientId], references: [id])
+  
+  date        DateTime @default(now())
+  
+  // Medidas corporais
+  weight      Float?   // Peso em kg
+  bodyFatPercentage Float? // % gordura corporal
+  
+  // Circunferências em cm
+  chest       Float?   // Peito
+  waist       Float?   // Cintura
+  hips        Float?   // Anca
+  arms        Float?   // Braços
+  thighs      Float?   // Coxas
+  calves      Float?   // Gémeos
+  neck        Float?   // Pescoço
+  
+  notes       String?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@index([clientId])
+  @@index([date])
+}
+
+model ProgressPhoto {
+  id          String   @id @default(uuid())
+  clientId    String
+  client      Client   @relation(fields: [clientId], references: [id])
+  
+  photoUrl    String
+  photoType   String   // front, side, back, etc.
+  date        DateTime @default(now())
+  
+  notes       String?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@index([clientId])
+  @@index([date])
+}
+
+// ============================================
+// SUPLEMENTAÇÃO
+// ============================================
+
+model SupplementPlan {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  
+  coachId     String
+  coach       Coach    @relation(fields: [coachId], references: [id])
+  
+  clientId    String?
+  client      Client?  @relation(fields: [clientId], references: [id])
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relacionamentos
+  supplements Supplement[]
+  
+  @@index([coachId])
+  @@index([clientId])
+}
+
+model Supplement {
+  id          String   @id @default(uuid())
+  planId      String
+  plan        SupplementPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  
+  name        String
+  dosage      String   // ex: "2 cápsulas"
+  timing      String   // ex: "Ao pequeno-almoço"
+  instructions String?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relacionamentos
+  logs SupplementLog[]
+  
+  @@index([planId])
+}
+
+model SupplementLog {
+  id          String   @id @default(uuid())
+  clientId    String
+  client      Client   @relation(fields: [clientId], references: [id])
+  
+  supplementId String
+  supplement   Supplement @relation(fields: [supplementId], references: [id])
+  
+  taken       Boolean  @default(false)
+  date        DateTime @default(now())
+  notes       String?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@index([clientId])
+  @@index([date])
+}
+
+// ============================================
+// CHAT E MENSAGENS
+// ============================================
+
+model Conversation {
+  id          String   @id @default(uuid())
+  
+  participant1Id String
+  participant1   User   @relation("ConversationsUser1", fields: [participant1Id], references: [id])
+  
+  participant2Id String
+  participant2   User   @relation("ConversationsUser2", fields: [participant2Id], references: [id])
+  
+  lastMessageAt DateTime?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relacionamentos
+  messages Message[]
+  
+  @@unique([participant1Id, participant2Id])
+  @@index([participant1Id])
+  @@index([participant2Id])
+}
+
+model Message {
+  id          String   @id @default(uuid())
+  
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  
+  senderId    String
+  sender      User   @relation("SentMessages", fields: [senderId], references: [id])
+  
+  content     String
+  messageType String   @default("text") // text, image, file
+  
+  imageUrl    String?
+  fileUrl     String?
+  
+  status      MessageStatus @default(SENT)
+  readAt      DateTime?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@index([conversationId])
+  @@index([senderId])
+  @@index([createdAt])
+}
